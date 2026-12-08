@@ -1,0 +1,34 @@
+# Raw sequencing files
+*.fastq
+*.fastq.gz
+*.fq
+*.fq.gz
+
+# Alignment files
+*.sam
+*.bam
+*.bai
+*.cram
+
+# Reference genomes
+*.fa
+*.fasta
+*.gtf
+*.gff
+*.gz
+
+# Python
+__pycache__/
+.venv/
+*.pyc
+
+# R
+.Rhistory
+.RData
+.Rproj.user/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# macOS
+.DS_Store
