@@ -1,0 +1,55 @@
+---
+title: "RNA-seq Fundamentals"
+author: "Hieu Bui"
+date: "2026-12-11"
+output: html_document
+---
+
+# About dataset
+- Use `airway` dataset, publicly available through Bioconductor, to learn bulk RNA-seq analysis in R.
+
+- The dataset contains RNA sequencing measurements from human airway smooth muscle cells exposed to dexamethasone, a glucocorticoid used to suppress inflammation.
+
+- The primary objective of our analysis is to investigate how dexamethasone treatment affects gene expression in human airway smooth muscle cells.
+
+# Citation
+Himes, E. B, Jiang, X., Wagner, P., Hu, R., Wang, Q., Klanderman, B., Whitaker, M. R, Duan, Q., Lasky-Su, J., Nikolos, C., Jester, W., Johnson, M., Panettieri, A. R, Tantisira, G. K, Weiss, T. S, Lu, Q. (2014). “RNA-Seq Transcriptome Profiling Identifies CRISPLD2 as a Glucocorticoid Responsive Gene that Modulates Cytokine Function in Airway Smooth Muscle Cells.” PLoS ONE, 9(6), e99625. http://www.ncbi.nlm.nih.gov/pubmed/24926665.
+
+# Load libraries and dataset
+```{r}
+library(SummarizedExperiment)
+data(airway, package = "airway")
+airway
+```
+# Understand data structure
+```{r}
+class(airway)
+```
+
+A `SummarizedExperiment` is a specialized Bioconductor data structure designed to store biological measurements together with their associated annotations.
+
+A `RangedSummarizedExperiment` additionally stores genomic coordinates for its biological features.
+
+- assay(): Gene Expression Measurement
+- colData(): Sample characters
+- rowData(): Gene anotation
+
+```{r}
+# understand data dimention
+dim(airway)
+```
+```{r}
+# extract the gene count matrix
+count_raw <- assay(airway)
+
+class(count_raw)
+
+head(count_raw)
+```
+```{r}
+# extract the first ten genes from all eight samples.
+count_raw[1:10, ]
+
+# retrieve the Ensembl identifier of the third gene.
+rownames(count_raw)[3]
+```
