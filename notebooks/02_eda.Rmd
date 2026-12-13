@@ -1,0 +1,238 @@
+---
+title: "02-eda"
+author: "Hieu Bui"
+date: "2026-12-12"
+output: html_document
+---
+
+Continuing using airway dataset for this note.
+
+# Load libraries and dataset
+```{r}
+library(SummarizedExperiment)
+data(airway, package = "airway")
+airway
+```
+# Examine the experimental metadata
+```{r}
+# Examine the experimental metadata
+sample_info <- as.data.frame(colData(airway))
+
+# View the first six samples
+head(sample_info)
+
+# Count samples in each treatment group
+table(sample_info$dex)
+```
+## Understand the code
+- `colData(airway)` stores information about the RNA-seq samples.
+- `dex` indicates whether samples received dexamethasone treatment.
+- `table()` counts the samples belonging to each experimental group.
+
+#### Interpretation for the output
+We have 8 RNA-seq samples, equally distributed between two experimental conditions (with vs. without dex).
+
+# Experimental design
+```{r}
+table(sample_info$cell, sample_info$dex)
+```
+## Understand the code
+- `sample_info$cell`: identifies the biological cell line.
+- `sample_info$dex`: indentifies the treatment condition.
+- This is paired experiment design: Individual cell lines may naturally have different gene expression levels due to biological variability. By comparing treated and untreated samples from the same cell line, we can better isolate the treatment effect.
+
+## Inspect dataset dimension
+```{r}
+dim(assay(airway))
+```
+- 63677 rows: Genes count (genomic features).
+- 8 columns: RNA-Seq samples
+
+# Extract the raw counts
+## Raw Gene Expression Counts
+```{r}
+counts <- assay(airway)
+head(counts)
+```
+# Sequencing library size
+```{r}
+library_size <- colSums(counts)
+library_size
+
+max(library_size)
+
+min(library_size)
+
+max(library_size) / min(library_size)
+```
+#### Interpretation for the output
+- SRR1039517: Largest library size.
+- SRR1039513: Smallest library size.
+- Raw count comparison: Not directly appropriate because samples have different sequencing depths (one sample has twice as many total reads as another sample).
+
+=> Need normalization the samples.
+
+# Visualize library size
+```{r}
+barplot(
+  library_size / 1e6,
+  las = 2,
+  col = "steelblue",
+  main = "RNA-seq Library Size",
+  ylab = "Assigned Reads (Millions)"
+)
+```
+# Normalization
+Using `Count Per Million` method:
+
+CPMij = (Cij / Lj) x 10^6 
+
+- Cij: raw count gene i in sample j
+- Lj: total library size of sample j
+
+# Calculate CPM in R
+```{r}
+cpm <- sweep(counts, 2, library_size, FUN = "/") * 1e6
+head(cpm)
+```
+## Understanding the code
+- `sweep()`: function performs an operation across a matrix.
+- `counts`: original count matrix.
+- `2`: perform the operation column-wise.
+- `library_size`: the denominator for each column.
+- `FUN = "/"`: perform division function.
+
+#### After normalization
+```{r}
+colSums(cpm)
+```
+
+# Explore gene expression distributions
+```{r}
+# Examine the distribution of raw counts for the first sample
+summary(counts[, 1])
+
+# create histogram
+hist(
+  counts[, 1],
+  breaks = 50,
+  col = "steelblue",
+  main = "Raw Gene Expression Distribution",
+  xlab = "Raw Read Counts"
+)
+```
+Right-skew distribution: most genes are concentrated toward the left side of the histogram. Small number of genes have extremely high counts. 
+
+Use log transformation to compress large expression values.
+
+## Apply log transformation
+```{r}
+log_cpm <- log2(cpm + 1) # + 1 prevents taking the logarithm of zero
+
+# Compare the distributions
+par(mfrow = c(1, 2))
+
+hist(
+  cpm[, 1],
+  breaks = 50,
+  col = "steelblue",
+  main = "Before Log Transformation",
+  xlab = "CPM"
+)
+
+hist(
+  log_cpm[, 1],
+  breaks = 50,
+  col = "darkgreen",
+  main = "After Log Transformation",
+  xlab = "Log2(CPM + 1)"
+)
+
+par(mfrow = c(1, 1))
+```
+#### Interpretation for the output
+After log transformation, there are still large number of 0 expression genes. Different cell types express different set of genes, which there are genes can either be inactive or express lower than measure limit. 
+
+```{r}
+# Number of genes with zero counts in sample 1
+sum(counts[, 1] == 0)
+
+# Percentage of genes with zero counts in sample 1
+mean(counts[, 1] == 0) * 100
+
+# Number of genes with zero counts across ALL 8 samples
+sum(rowSums(counts) == 0)
+```
+
+# Low-expression gene filtering
+```{r}
+# Identify genes with nonzero total counts
+keep <- rowSums(counts) > 0
+
+# Filter the count matrix
+counts_filtered <- counts[keep, ]
+
+# Check dimensions
+dim(counts_filtered)
+```
+```{r}
+# Retain the corresponding log-transformed values
+log_cpm_filtered <- log_cpm[keep, ]
+
+par(mfrow = c(1, 2))
+
+hist(
+  log_cpm[, 1],
+  breaks = 50,
+  col = "steelblue",
+  main = "Before Filtering",
+  xlab = "Log2(CPM + 1)"
+)
+
+hist(
+  log_cpm_filtered[, 1],
+  breaks = 50,
+  col = "darkgreen",
+  main = "After Filtering",
+  xlab = "Log2(CPM + 1)"
+)
+
+par(mfrow = c(1, 1))
+```
+## Data validation
+```{r}
+# Verify that no all-zero genes remain
+sum(rowSums(counts_filtered) == 0)
+
+# Verify that library sizes remain unchanged
+all(colSums(counts_filtered) == colSums(counts))
+
+# Verify that sample identifiers remain unchanged
+identical(colnames(counts_filtered), colnames(counts))
+```
+
+# Compare expression across all eight samples
+```{r}
+boxplot(
+  log_cpm_filtered,
+  col = ifelse(sample_info$dex == "trt",
+               "tomato", "steelblue"),
+  las = 2,
+  main = "Gene Expression Across Samples",
+  ylab = "Log2(CPM + 1)",
+  outline = FALSE
+)
+
+legend(
+  "topright",
+  legend = c("Treated", "Untreated"),
+  fill = c("tomato", "steelblue")
+)
+```
+#### Interpretation
+After removing 30,208 genes with zero read counts across all eight samples, 33,469 genes were retained for downstream analysis. The log-transformed CPM distributions were generally comparable between treated and untreated samples, with similar medians and interquartile ranges.
+
+No substantial sample-level abnormalities were observed based on the boxplots. However, comparable overall expression distributions do not imply identical gene-specific expression patterns. Further exploratory analysis and differential expression testing are required to identify treatment-associated transcriptional changes.
+
+
+
