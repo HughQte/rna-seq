@@ -43,4 +43,3 @@ for (folder in folders) {
     cat("[FAILED]", folder, "\n")
   }
 }
-
