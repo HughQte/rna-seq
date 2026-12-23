@@ -1,0 +1,301 @@
+---
+title: "03_pca"
+author: "Hieu Bui"
+date: "2026-12-23"
+output: html_document
+---
+# Load processed data
+```{r}
+# Load the processed dataset
+airway_data <- readRDS("../data/processed/airway_processed.rds")
+
+# Inspect available objects
+names(airway_data)
+```
+# Extract individual objects
+```{r}
+counts_filtered <- airway_data$counts_filtered
+log_cpm_filtered <- airway_data$log_cpm_filtered
+sample_info <- airway_data$sample_info
+
+# Inspect dimensions
+dim(log_cpm_filtered)
+dim(sample_info)
+
+# Verify sample alignment
+identical(colnames(log_cpm_filtered), rownames(sample_info))
+```
+
+The processed dataset contains `33,469 genes` across eight RNA-seq samples. 
+Sample identifiers and ordering are consistent between the expression matrix 
+and metadata, confirming that the dataset is ready for PCA.
+
+# Prepare the expression matrix for PCA
+The current RNA-seq matrix is organized as:
+
+- Rows: Features (Genes)
+- Columns: Observations (Samples)
+
+We need to transpose the matrix to rows as samples and columns as genes. 
+```{r}
+# Transpose the expression matrix
+pca_input <- t(log_cpm_filtered)
+
+# Check dimensions
+dim(pca_input)
+
+# Preview the transposed matrix
+pca_input[1:5, 1:5]
+```
+The maximum number of principal components with nonzero variance after centering:
+
+Maximum PCs = min(n-1,p)
+
+n = number of observations (8 samples)
+p = number of features (33,469 genes)
+
+So, maximum nonzero PCs = 7
+
+# Perform PCA
+```{r}
+# Perform principal component analysis
+pca_result <- prcomp(
+  pca_input,
+  center = TRUE,
+  scale. = FALSE
+)
+
+# Examine PCA results
+summary(pca_result)
+```
+## Understand the code
+- `prcomp()` performs PCA using singular value decomposition (SVD).
+- `center = TRUE` subtracts each gene's mean expression.
+- `scale. = FALSE` preserves differences in variance among genes on the log-CPM 
+scale, avoiding giving low-variance genes equal weight.
+
+#### Interpretation
+Only seven principal components explain meaningful numerical variance, with PC8 
+effectively equal to zero.
+
+-`Standard deviation`: Measures how spread out the samples are along each 
+principal component.
+- `Proportion of variance`: Indicates how much total variation each component 
+captures individually.
+- `Cumulative proportion`: Indicates how much variation is captured when 
+combining successive principal components.
+
+The first two principal components explained 60.60% of the total variation in 
+log-transformed gene expression across the eight samples. The first four 
+components collectively explained 90.08% of the total variance. As expected 
+from the centered expression matrix containing eight samples, only seven 
+principal components exhibited nonzero variance.
+# Calculate explained variance manually
+```{r}
+# Extract standard deviations
+pca_result$sdev
+
+# Calculate variance of each principal component
+pca_variance <- pca_result$sdev^2
+
+# Calculate percentage of explained variance
+percent_variance <- pca_variance / sum(pca_variance) * 100
+
+# Calculate cumulative explained variance
+cumulative_variance <- cumsum(percent_variance)
+
+# Display results
+round(percent_variance, 2)
+round(cumulative_variance, 2)
+```
+
+
+# Extract PCA scores
+```{r}
+# Extract PCA scores
+pca_scores <- as.data.frame(pca_result$x)
+
+# Inspect dimensions
+dim(pca_scores)
+
+# View PCA coordinates
+round(pca_scores, 2)
+```
+# Integrate sample metadata
+```{r}
+# Verify sample alignment
+stopifnot(identical(rownames(pca_scores), rownames(sample_info)))
+
+# Add treatment and cell-line information
+pca_scores$dex <- sample_info$dex
+pca_scores$cell <- sample_info$cell
+
+# Inspect the first two PCs with metadata
+pca_scores[, c("PC1", "PC2", "dex", "cell")]
+```
+#### Interpretation
+PC1 — Treatment-associated variation:
+
+- All untreated samples have negative PC1 scores. 
+- All treated samples have positive PC1 scores.
+- All four cell lines exhibit a consistent directional shift following treatment.
+
+=> This strongly suggests that PC1 captures variation associated with dexamethasone treatment.
+
+PC2 — Cell-line-associated variation:
+
+- Samples from the same cell line have relatively similar PC2 scores.
+- N080611 is clearly separated from the other three cell lines regardless of treatment.
+- PC2 appears to capture cell-line-specific biological variability.
+
+=> This also reinforces why we should account for the paired experimental design
+during differential expression analysis.
+
+PC1 (37.16%) clearly separated dexamethasone-treated and untreated samples 
+across all four cell lines, suggesting a consistent treatment-associated 
+transcriptional response. PC2 (23.44%) appeared to reflect cell-line-specific 
+variability, particularly distinguishing N080611 from the remaining cell lines. 
+These observations highlight the importance of accounting for individual 
+biological variability in downstream differential expression analysis.
+
+# Visualize PCA using ggplot2
+
+```{r}
+library(ggplot2)
+
+ggplot(pca_scores, aes(x = PC1, y = PC2)) +
+  geom_line(
+    aes(group = cell),
+    color = "grey70",
+    linetype = "dashed"
+  ) +
+  geom_point(
+    aes(color = dex, shape = cell),
+    size = 4
+  ) +
+  scale_color_manual(
+    values = c("untrt" = "steelblue", "trt" = "tomato"),
+    breaks = c("untrt", "trt"),
+    labels = c("Untreated", "Treated")
+  ) +
+  labs(
+    title = "PCA of Airway RNA-seq Samples",
+    x = paste0("PC1 (", round(percent_variance[1], 2), "%)"),
+    y = paste0("PC2 (", round(percent_variance[2], 2), "%)"),
+    color = "Treatment",
+    shape = "Cell Line"
+  ) +
+  theme_bw() +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold")
+  )
+```
+# Calculate sample-to-sample distances
+PCA showed us how samples differ across two principal components, capturing 
+60.60% of the total variance.
+
+Now we want to compare samples using all 33,469 retained genes.
+
+```{r}
+# Calculate distances between samples
+sample_dist <- dist(pca_input, method = "euclidean")
+
+# Convert distance object into a matrix
+sample_dist_matrix <- as.matrix(sample_dist)
+
+# Inspect results
+round(sample_dist_matrix, 2)
+```
+## Understand the code
+- `dist()`: Calculate pairwise distances between rows.
+- `euclidean`: Measure straight-line distance in gene expression space.
+- `as.matrix()`: Convert distances into a readable matrix.
+
+# Hierarchical clustering
+```{r}
+# Perform hierarchical clustering
+sample_clustering <- hclust(
+  sample_dist,
+  method = "complete"
+)
+
+# Visualize the dendrogram
+plot(
+  sample_clustering,
+  main = "Hierarchical Clustering of RNA-seq Samples",
+  xlab = "",
+  sub = "",
+  ylab = "Euclidean Distance",
+  hang = -1
+)
+```
+## Understand the code
+- `hclust()` performs hierarchical clustering.
+- `method = "complete"` uses the maximum distance between members of two clusters 
+when deciding which clusters to merge.
+- `hang = -1` aligns sample labels at the bottom.
+
+#### Interpretation
+Hierarchical clustering identified three major sample groups at a Euclidean 
+distance threshold of 70. Six samples clustered according to treatment status, 
+whereas both samples from cell line N080611 clustered together regardless of 
+treatment. These findings were consistent with the PCA results and suggested 
+that both treatment-associated and cell-line-specific variability contributed 
+to the observed gene expression patterns.
+
+# Create a sample distance heatmap
+```{r}
+install.packages("pheatmap")
+```
+```{r}
+library(pheatmap)
+
+# Prepare sample annotations
+annotation_data <- sample_info[, c("dex", "cell")]
+
+# Rename annotation columns
+colnames(annotation_data) <- c("Treatment", "Cell_Line")
+
+# Define treatment colors
+annotation_colors <- list(
+  Treatment = c(
+    untrt = "steelblue",
+    trt = "tomato"
+  )
+)
+
+# Create sample distance heatmap
+pheatmap(
+  sample_dist_matrix,
+  cluster_rows = sample_clustering,
+  cluster_cols = sample_clustering,
+  annotation_col = annotation_data,
+  annotation_colors = annotation_colors,
+  color = colorRampPalette(
+    c("navy", "white", "firebrick3")
+  )(100),
+  display_numbers = TRUE,
+  number_format = "%.1f",
+  main = "Sample-to-Sample Distance Heatmap"
+)
+```
+# Conclusion
+
+Principal component analysis and hierarchical clustering were
+performed to investigate gene expression patterns across eight
+airway RNA-seq samples.
+
+The first two principal components explained 60.60% of the total
+variance. PC1 (37.16%) clearly separated dexamethasone-treated and
+untreated samples, while PC2 (23.44%) highlighted cell-line-specific
+variability, particularly in N080611.
+
+Hierarchical clustering and the sample distance heatmap revealed
+that six samples grouped according to treatment status, whereas
+both samples from N080611 clustered together regardless of treatment.
+
+These findings suggest that both dexamethasone treatment and
+individual biological variability contribute to differences in
+gene expression. The paired experimental design will therefore
+be incorporated into downstream differential expression analysis
+using DESeq2.
