@@ -234,5 +234,19 @@ After removing 30,208 genes with zero read counts across all eight samples, 33,4
 
 No substantial sample-level abnormalities were observed based on the boxplots. However, comparable overall expression distributions do not imply identical gene-specific expression patterns. Further exploratory analysis and differential expression testing are required to identify treatment-associated transcriptional changes.
 
+# Save processed data
+```{r}
+# Create the processed data directory
+dir.create("../data/processed", recursive = TRUE, showWarnings = FALSE)
 
+# Save processed objects
+saveRDS(
+  list(
+    counts_filtered = counts_filtered,
+    log_cpm_filtered = log_cpm_filtered,
+    sample_info = sample_info
+  ),
+  file = "../data/processed/airway_processed.rds"
+)
+```
 
